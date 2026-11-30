@@ -29,9 +29,29 @@ const honeypot = ref('')
 const errors = reactive<Partial<Record<Field, string>>>({})
 const status = ref<'idle' | 'sending' | 'sent' | 'error'>('idle')
 const note = ref('')
+const submitted = ref<{ name: string; email: string; topic: string } | null>(null)
+const doneHeading = useTemplateRef<HTMLHeadingElement>('doneHeading')
 
 onMounted(() => (form.topic = pick()))
 watch(() => route.query.topic, () => (form.topic = pick()))
+
+const clearFields = () => {
+  form.name = ''
+  form.email = ''
+  form.company = ''
+  form.phone = ''
+  form.topic = pick()
+  form.message = ''
+  honeypot.value = ''
+  for (const k of Object.keys(errors) as Field[]) errors[k] = undefined
+}
+
+const resetForm = () => {
+  clearFields()
+  submitted.value = null
+  note.value = ''
+  status.value = 'idle'
+}
 
 const validate = () => {
   const name = form.name.trim()
@@ -52,8 +72,17 @@ const submit = async () => {
     if (first) document.getElementById(`f-${first}`)?.focus()
     return
   }
+
+  const senderName = form.name.trim()
+  const senderEmail = form.email.trim()
+  const topic = form.topic === 'full-package' ? 'Full package' : bySlug[form.topic]?.label ?? 'General'
+
   if (honeypot.value.trim()) {
+    submitted.value = { name: senderName, email: senderEmail, topic }
+    clearFields()
     status.value = 'sent'
+    await nextTick()
+    doneHeading.value?.focus()
     return
   }
   if (!endpoint.value || !formKey.value) {
@@ -63,11 +92,10 @@ const submit = async () => {
   }
   status.value = 'sending'
   try {
-    const topic = form.topic === 'full-package' ? 'Full package' : bySlug[form.topic]?.label ?? 'General'
     const payload: Record<string, string> = {
       _form_name: FORM_NAME,
-      name: form.name.trim(),
-      email: form.email.trim(),
+      name: senderName,
+      email: senderEmail,
       topic,
       subject: `Demo request: ${topic}`,
       message: form.message.trim(),
@@ -89,7 +117,11 @@ const submit = async () => {
     if (!res.ok || data?.ok === false) {
       throw new Error(data?.error || data?.message || `HTTP ${res.status}`)
     }
+    submitted.value = { name: senderName, email: senderEmail, topic }
+    clearFields()
     status.value = 'sent'
+    await nextTick()
+    doneHeading.value?.focus()
   } catch (err) {
     status.value = 'error'
     const isTimeout = err instanceof DOMException && err.name === 'TimeoutError'
@@ -104,10 +136,31 @@ const field = 'h-12 w-full rounded-xl border border-white/15 bg-ink-950/78 px-4 
 
 <template>
   <div class="panel p-6 md:p-9">
-    <div v-if="status === 'sent'" class="flex min-h-96 flex-col items-start justify-center" role="status">
-      <PhCheckCircle :size="40" class="text-accent" />
-      <h2 class="mt-5 text-2xl font-medium text-ink-50">Thank you, we have your request</h2>
-      <p class="mt-3 max-w-[44ch] leading-relaxed text-ink-300">Our team will reply within one business day to book your call.</p>
+    <div v-if="status === 'sent' && submitted" class="flex min-h-96 flex-col items-start justify-center py-4" role="status">
+      <span class="grid size-12 place-items-center rounded-2xl border border-accent/35 bg-accent/12 text-accent">
+        <PhCheckCircle :size="26" weight="duotone" aria-hidden="true" />
+      </span>
+      <h2 ref="doneHeading" tabindex="-1" class="mt-5 scroll-mt-32 text-2xl font-medium text-ink-50 outline-none sm:text-3xl">
+        Request received
+      </h2>
+      <p class="mt-3 max-w-[48ch] leading-relaxed text-ink-300">
+        Thank you, <strong class="font-medium text-ink-50">{{ submitted.name }}</strong>. Our team received your
+        <strong class="font-medium text-ink-50">{{ submitted.topic }}</strong> request and will reply to
+        <span class="font-mono text-ink-50">{{ submitted.email }}</span> within one business day.
+      </p>
+      <dl class="mt-6 grid w-full gap-4 rounded-xl border border-white/10 bg-ink-950/60 p-4 text-sm sm:grid-cols-2">
+        <div>
+          <dt class="text-xs text-ink-500">Service</dt>
+          <dd class="mt-1 font-medium text-ink-50">{{ submitted.topic }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-ink-500">Reply to</dt>
+          <dd class="mt-1 break-all font-mono text-ink-50">{{ submitted.email }}</dd>
+        </div>
+      </dl>
+      <button type="button" class="btn btn-ghost mt-7" @click="resetForm">
+        Send another request
+      </button>
     </div>
 
     <form v-else :action="endpoint || undefined" method="POST" novalidate class="grid gap-5 sm:grid-cols-2" @submit.prevent="submit">
