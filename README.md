@@ -14,7 +14,7 @@ The site is a static Nuxt 4 site. It has a dark theme, a scroll-driven Three.js 
 - Scene effects: intro burst, curl-noise drift, cursor repel, scroll-speed turbulence, bloom, grain and vignette.
 - Text animations: 3D character flip, word mask reveal, scramble text, scroll-lit statements and scroll-driven display type.
 - The red and green parts of the logo blink in an alternating rhythm, in the header, footer and particle logo.
-- A demo request form with validation. The form sends data to Web3Forms.
+- A demo request form with validation. The form sends data to Artix Leads.
 - Support for reduced motion, keyboard navigation and screen readers.
 
 ## Stack
@@ -59,10 +59,11 @@ Copy `.env.example` to `.env` and set the values:
 
 | Name | Use |
 | --- | --- |
-| `NUXT_PUBLIC_WEB3FORMS_KEY` | Access key for the demo form. Get a key at [web3forms.com](https://web3forms.com). |
+| `NUXT_PUBLIC_LEADS_ENDPOINT` | Artix Leads ingestion URL (`https://leads.fxopspro.com/api/v1/ingest`). |
+| `NUXT_PUBLIC_LEADS_FORM_KEY` | Public Artix Leads form key sent in `X-Form-Key` and hidden `_form_key`. |
 
 > [!IMPORTANT]
-> The site is static. Set the key before you run `make build`. If the key is empty, the form shows an error message and sends nothing.
+> The site is static. Override these variables before you run `make build` if you want to replace the defaults in `nuxt.config.ts`.
 
 ## Project structure
 
@@ -120,7 +121,7 @@ To change a colour, edit `--color-accent` in `app/assets/css/main.css` and `COLO
 
 GitHub Pages serves the `docs/` folder from the `main` branch. The custom domain is set in `public/CNAME`.
 
-1. Set `NUXT_PUBLIC_WEB3FORMS_KEY` in `.env`.
+1. Optional: override `NUXT_PUBLIC_LEADS_ENDPOINT` or `NUXT_PUBLIC_LEADS_FORM_KEY` in `.env`.
 2. Run `make deploy`.
 3. In the GitHub repository settings, set Pages to deploy from `main` and `/docs` (one time only).
 

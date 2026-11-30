@@ -41,4 +41,4 @@ Marketing site for https://arxfintech.com. Nuxt 4 static site, dark theme, Three
 - Use only the one accent colour. Do not use em-dashes in copy.
 - Animate only `transform`, `opacity` and `translate`.
 - Use `v-reveal` (optional delay in ms) for entry reveals.
-- The demo form (`DemoForm.vue`) posts to Web3Forms. Set `NUXT_PUBLIC_WEB3FORMS_KEY` at build time. It reads `?topic=<slug>` to preselect the service.
+- The demo form (`DemoForm.vue`) posts to Artix Leads (`leadsEndpoint` + `leadsFormKey` in `nuxt.config.ts`, overridable via `NUXT_PUBLIC_LEADS_ENDPOINT` and `NUXT_PUBLIC_LEADS_FORM_KEY`). It reads `?topic=<slug>` to preselect the service.

@@ -36,7 +36,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       siteUrl: 'https://arxfintech.com',
-      web3formsKey: '',
+      leadsEndpoint: 'https://leads.fxopspro.com/api/v1/ingest',
+      leadsFormKey: 'frm_live_yCtVWN4m_rIDLdfOCfuihJcZcNjYY-t3',
     },
   },
   nitro: {

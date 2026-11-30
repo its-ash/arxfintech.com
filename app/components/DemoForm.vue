@@ -2,13 +2,16 @@
 import { PhCheckCircle, PhCircleNotch, PhPaperPlaneTilt, PhWarningCircle } from '@phosphor-icons/vue'
 import { bySlug, company, services } from '~/data/site'
 
-const ENDPOINT = 'https://api.web3forms.com/submit'
+const FORM_NAME = 'demo-request'
+const TIMEOUT_MS = 15000
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 type Field = 'name' | 'email' | 'company' | 'phone' | 'topic' | 'message'
 
 const route = useRoute()
-const { web3formsKey } = useRuntimeConfig().public
+const runtimeConfig = useRuntimeConfig()
+const endpoint = computed(() => String(runtimeConfig.public.leadsEndpoint || '').trim())
+const formKey = computed(() => String(runtimeConfig.public.leadsFormKey || '').trim())
 const pick = () => {
   const t = String(route.query.topic ?? '')
   return bySlug[t] ? t : 'full-package'
@@ -22,7 +25,7 @@ const form = reactive<Record<Field, string>>({
   topic: pick(),
   message: '',
 })
-const bot = ref(false)
+const honeypot = ref('')
 const errors = reactive<Partial<Record<Field, string>>>({})
 const status = ref<'idle' | 'sending' | 'sent' | 'error'>('idle')
 const note = ref('')
@@ -43,12 +46,17 @@ const validate = () => {
 
 const submit = async () => {
   if (status.value === 'sending') return
+  note.value = ''
   if (!validate()) {
     const first = (['name', 'email', 'company', 'phone', 'message'] as Field[]).find((k) => errors[k])
     if (first) document.getElementById(`f-${first}`)?.focus()
     return
   }
-  if (!web3formsKey) {
+  if (honeypot.value.trim()) {
+    status.value = 'sent'
+    return
+  }
+  if (!endpoint.value || !formKey.value) {
     status.value = 'error'
     note.value = `The form is not available right now. Email us at ${company.email}.`
     return
@@ -56,28 +64,38 @@ const submit = async () => {
   status.value = 'sending'
   try {
     const topic = form.topic === 'full-package' ? 'Full package' : bySlug[form.topic]?.label ?? 'General'
-    const res = await $fetch<{ success: boolean; message?: string }>(ENDPOINT, {
+    const payload: Record<string, string> = {
+      _form_name: FORM_NAME,
+      name: form.name.trim(),
+      email: form.email.trim(),
+      topic,
+      subject: `Demo request: ${topic}`,
+      message: form.message.trim(),
+    }
+    if (form.company.trim()) payload.company = form.company.trim()
+    if (form.phone.trim()) payload.phone = form.phone.trim()
+
+    const res = await fetch(endpoint.value, {
       method: 'POST',
-      headers: { Accept: 'application/json' },
-      body: {
-        access_key: web3formsKey,
-        subject: `Demo request: ${topic}`,
-        from_name: 'ARX Fintech website',
-        name: form.name.trim(),
-        email: form.email.trim(),
-        company: form.company.trim(),
-        phone: form.phone.trim(),
-        topic,
-        message: form.message.trim(),
-        botcheck: bot.value,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Form-Key': formKey.value,
       },
-      timeout: 15000,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     })
-    if (!res.success) throw new Error(res.message)
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; message?: string } | null
+    if (!res.ok || data?.ok === false) {
+      throw new Error(data?.error || data?.message || `HTTP ${res.status}`)
+    }
     status.value = 'sent'
-  } catch {
+  } catch (err) {
     status.value = 'error'
-    note.value = `We could not send your request. Try again, or email us at ${company.email}.`
+    const isTimeout = err instanceof DOMException && err.name === 'TimeoutError'
+    note.value = isTimeout
+      ? `The request timed out. Try again, or email us at ${company.email}.`
+      : `We could not send your request. Try again, or email us at ${company.email}.`
   }
 }
 
@@ -92,34 +110,37 @@ const field = 'h-12 w-full rounded-xl border border-white/15 bg-ink-950/78 px-4 
       <p class="mt-3 max-w-[44ch] leading-relaxed text-ink-300">Our team will reply within one business day to book your call.</p>
     </div>
 
-    <form v-else novalidate class="grid gap-5 sm:grid-cols-2" @submit.prevent="submit">
+    <form v-else :action="endpoint || undefined" method="POST" novalidate class="grid gap-5 sm:grid-cols-2" @submit.prevent="submit">
+      <input type="hidden" name="_form_key" :value="formKey" />
+      <input type="hidden" name="_form_name" :value="FORM_NAME" />
+
       <div class="flex flex-col gap-2">
         <label for="f-name" class="text-sm font-medium text-ink-100">Full name</label>
-        <input id="f-name" v-model="form.name" :class="field" autocomplete="name" maxlength="100" required :aria-invalid="!!errors.name" :aria-describedby="errors.name ? 'e-name' : undefined" />
+        <input id="f-name" v-model="form.name" name="name" :class="field" autocomplete="name" maxlength="100" required :aria-invalid="!!errors.name" :aria-describedby="errors.name ? 'e-name' : undefined" />
         <p v-if="errors.name" id="e-name" class="text-sm text-[oklch(0.78_0.14_20)]">{{ errors.name }}</p>
       </div>
 
       <div class="flex flex-col gap-2">
         <label for="f-email" class="text-sm font-medium text-ink-100">Work email</label>
-        <input id="f-email" v-model="form.email" type="email" :class="field" autocomplete="email" maxlength="160" required :aria-invalid="!!errors.email" :aria-describedby="errors.email ? 'e-email' : undefined" />
+        <input id="f-email" v-model="form.email" name="email" type="email" :class="field" autocomplete="email" maxlength="160" required :aria-invalid="!!errors.email" :aria-describedby="errors.email ? 'e-email' : undefined" />
         <p v-if="errors.email" id="e-email" class="text-sm text-[oklch(0.78_0.14_20)]">{{ errors.email }}</p>
       </div>
 
       <div class="flex flex-col gap-2">
         <label for="f-company" class="text-sm font-medium text-ink-100">Company <span class="font-normal text-ink-500">(optional)</span></label>
-        <input id="f-company" v-model="form.company" :class="field" autocomplete="organization" maxlength="120" :aria-invalid="!!errors.company" :aria-describedby="errors.company ? 'e-company' : undefined" />
+        <input id="f-company" v-model="form.company" name="company" :class="field" autocomplete="organization" maxlength="120" :aria-invalid="!!errors.company" :aria-describedby="errors.company ? 'e-company' : undefined" />
         <p v-if="errors.company" id="e-company" class="text-sm text-[oklch(0.78_0.14_20)]">{{ errors.company }}</p>
       </div>
 
       <div class="flex flex-col gap-2">
         <label for="f-phone" class="text-sm font-medium text-ink-100">Phone <span class="font-normal text-ink-500">(optional)</span></label>
-        <input id="f-phone" v-model="form.phone" type="tel" :class="field" autocomplete="tel" maxlength="20" :aria-invalid="!!errors.phone" :aria-describedby="errors.phone ? 'e-phone' : undefined" />
+        <input id="f-phone" v-model="form.phone" name="phone" type="tel" :class="field" autocomplete="tel" maxlength="20" :aria-invalid="!!errors.phone" :aria-describedby="errors.phone ? 'e-phone' : undefined" />
         <p v-if="errors.phone" id="e-phone" class="text-sm text-[oklch(0.78_0.14_20)]">{{ errors.phone }}</p>
       </div>
 
       <div class="flex flex-col gap-2 sm:col-span-2">
         <label for="f-topic" class="text-sm font-medium text-ink-100">I am interested in</label>
-        <select id="f-topic" v-model="form.topic" :class="field" class="appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 256 256%22><path fill=%22%23a7b6cb%22 d=%22M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z%22/></svg>')] bg-[position:right_1rem_center] bg-no-repeat pr-10">
+        <select id="f-topic" v-model="form.topic" name="topic" :class="field" class="appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 256 256%22><path fill=%22%23a7b6cb%22 d=%22M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z%22/></svg>')] bg-[position:right_1rem_center] bg-no-repeat pr-10">
           <option value="full-package">Full package</option>
           <option v-for="s in services" :key="s.slug" :value="s.slug">{{ s.label }}</option>
         </select>
@@ -127,13 +148,13 @@ const field = 'h-12 w-full rounded-xl border border-white/15 bg-ink-950/78 px-4 
 
       <div class="flex flex-col gap-2 sm:col-span-2">
         <label for="f-message" class="text-sm font-medium text-ink-100">Your project</label>
-        <textarea id="f-message" v-model="form.message" rows="5" :class="field" class="h-auto resize-y py-3 [field-sizing:content] min-h-32" maxlength="2000" required :aria-invalid="!!errors.message" aria-describedby="h-message" />
+        <textarea id="f-message" v-model="form.message" name="message" rows="5" :class="field" class="h-auto resize-y py-3 [field-sizing:content] min-h-32" maxlength="2000" required :aria-invalid="!!errors.message" aria-describedby="h-message" />
         <p id="h-message" class="text-sm text-ink-500" :class="errors.message && '!text-[oklch(0.78_0.14_20)]'">
           {{ errors.message ?? 'Target markets, timeline and the services you need.' }}
         </p>
       </div>
 
-      <input v-model="bot" type="checkbox" name="botcheck" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true" />
+      <input v-model="honeypot" type="text" name="_hp" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true" />
 
       <div class="flex flex-col gap-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
         <p v-if="status === 'error'" role="alert" class="flex items-center gap-2 text-sm text-[oklch(0.78_0.14_20)]">
